@@ -5,7 +5,7 @@ use std::sync::Mutex;
 
 use hy300_remoto::adb::{
     nudge_picture_brightness, picture_brightness, picture_lamp, picture_power, set_picture_lamp,
-    AdbDevice, CliAdb,
+    toggle_picture_power, AdbDevice, CliAdb,
 };
 use hy300_remoto::host::{load_config, save_config, HostConfig};
 use hy300_remoto::power::combine_power;
@@ -85,6 +85,32 @@ async fn send_key(code: i32, session: State<'_, AdbSession>) -> Result<(), Strin
 }
 
 #[tauri::command]
+async fn send_home(session: State<'_, AdbSession>) -> Result<(), String> {
+    let adb = session.adb()?;
+    adb_blocking(move || adb.go_home().map_err(|e| e.message), "adb").await
+}
+
+#[tauri::command]
+async fn send_volume(adj: String, session: State<'_, AdbSession>) -> Result<(), String> {
+    let parsed = hy300_remoto::volume::parse_adj(&adj)
+        .ok_or_else(|| hy300_remoto::volume::invalid_adj(&adj))?;
+    let adb = session.adb()?;
+    adb_blocking(move || adb.volume_adj(parsed).map_err(|e| e.message), "adb").await
+}
+
+#[tauri::command]
+async fn get_volume(session: State<'_, AdbSession>) -> Result<i32, String> {
+    let adb = session.adb()?;
+    adb_blocking(move || adb.volume_get().map_err(|e| e.message), "adb").await
+}
+
+#[tauri::command]
+async fn set_volume(index: i32, session: State<'_, AdbSession>) -> Result<i32, String> {
+    let adb = session.adb()?;
+    adb_blocking(move || adb.volume_set(index).map_err(|e| e.message), "adb").await
+}
+
+#[tauri::command]
 async fn send_tap(x: i32, y: i32, session: State<'_, AdbSession>) -> Result<(), String> {
     let adb = session.adb()?;
     adb_blocking(move || adb.tap(x, y).map_err(|e| e.message), "adb").await
@@ -158,6 +184,20 @@ async fn set_lamp(on: bool, session: State<'_, AdbSession>) -> Result<bool, Stri
 }
 
 #[tauri::command]
+async fn toggle_power(session: State<'_, AdbSession>) -> Result<String, String> {
+    let adb = session.adb()?;
+    adb_blocking(
+        move || {
+            toggle_picture_power(&adb)
+                .map(|state| state.to_string())
+                .map_err(|e| e.message)
+        },
+        "adb",
+    )
+    .await
+}
+
+#[tauri::command]
 async fn preview_frame(session: State<'_, AdbSession>) -> Result<PreviewFrame, String> {
     let adb = session.adb()?;
     adb_blocking(
@@ -198,12 +238,17 @@ fn main() {
             set_host,
             connect_host,
             send_key,
+            send_home,
+            send_volume,
+            get_volume,
+            set_volume,
             send_tap,
             send_swipe,
             send_mouse,
             get_brightness,
             nudge_brightness,
             set_lamp,
+            toggle_power,
             preview_frame
         ])
         .run(tauri::generate_context!())

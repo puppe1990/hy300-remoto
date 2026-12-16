@@ -6,9 +6,15 @@ import {
   LAMP_OFF_VALUE,
   LAMP_ON_VALUE,
   LAMP_POWER_PATH,
+  POWER_LED_GREEN_PATH,
+  POWER_LED_GREEN_TRIGGER,
+  POWER_LED_RED_PATH,
+  POWER_LED_RED_TRIGGER,
   fromPad,
   lampOnFromPad,
   parseLamp,
+  powerLedGreen,
+  powerLedRed,
 } from '../web/js/lamp.mjs'
 
 beforeEach(() => {
@@ -23,6 +29,17 @@ test('GPIO Lcd_power 0 é tela off; 255 é on', () => {
   assert.deepEqual(parseLamp('255\n'), { ok: true, on: true })
   assert.deepEqual(parseLamp('0'), { ok: true, on: false })
   assert.deepEqual(parseLamp(''), { ok: true, on: false })
+})
+
+test('botão de ligar: verde no on, vermelho no standby', () => {
+  assert.equal(POWER_LED_RED_PATH, '/sys/class/leds/red/brightness')
+  assert.equal(POWER_LED_GREEN_PATH, '/sys/class/leds/green/brightness')
+  assert.equal(POWER_LED_RED_TRIGGER, '/sys/class/leds/red/trigger')
+  assert.equal(POWER_LED_GREEN_TRIGGER, '/sys/class/leds/green/trigger')
+  assert.equal(powerLedRed(true), 0)
+  assert.equal(powerLedGreen(true), 255)
+  assert.equal(powerLedRed(false), 255)
+  assert.equal(powerLedGreen(false), 0)
 })
 
 test('parse recusa lixo e cita o recebido', () => {

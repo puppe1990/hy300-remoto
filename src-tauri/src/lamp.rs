@@ -5,6 +5,39 @@ pub const LAMP_EN_PATH: &str = "/sys/class/leds/Lcd_en/brightness";
 pub const LAMP_POWER_PATH: &str = "/sys/class/leds/Lcd_power/brightness";
 pub const LAMP_ON_VALUE: i32 = 255;
 pub const LAMP_OFF_VALUE: i32 = 0;
+/// Bicolor LED on the HY300 power button. 0/255 alone stick; set trigger to none first.
+pub const POWER_LED_RED_PATH: &str = "/sys/class/leds/red/brightness";
+pub const POWER_LED_GREEN_PATH: &str = "/sys/class/leds/green/brightness";
+pub const POWER_LED_RED_TRIGGER: &str = "/sys/class/leds/red/trigger";
+pub const POWER_LED_GREEN_TRIGGER: &str = "/sys/class/leds/green/trigger";
+
+/// Red half of the power-button LED. On → off (green takes over).
+///
+/// ```
+/// use hy300_remoto::lamp::power_led_red;
+/// assert_eq!(power_led_red(true), 0);
+/// ```
+pub fn power_led_red(on: bool) -> i32 {
+    if on {
+        LAMP_OFF_VALUE
+    } else {
+        LAMP_ON_VALUE
+    }
+}
+
+/// Green half of the power-button LED.
+///
+/// ```
+/// use hy300_remoto::lamp::power_led_green;
+/// assert_eq!(power_led_green(true), 255);
+/// ```
+pub fn power_led_green(on: bool) -> i32 {
+    if on {
+        LAMP_ON_VALUE
+    } else {
+        LAMP_OFF_VALUE
+    }
+}
 
 /// Parse `cat Lcd_power/brightness`. Empty or 0 → off.
 ///
@@ -70,6 +103,18 @@ mod tests {
         assert_eq!(parse_lamp("255\n").unwrap(), true);
         assert_eq!(parse_lamp("0").unwrap(), false);
         assert_eq!(parse_lamp("").unwrap(), false);
+    }
+
+    #[test]
+    fn power_button_led_green_on_red_standby() {
+        assert_eq!(POWER_LED_RED_PATH, "/sys/class/leds/red/brightness");
+        assert_eq!(POWER_LED_GREEN_PATH, "/sys/class/leds/green/brightness");
+        assert_eq!(POWER_LED_RED_TRIGGER, "/sys/class/leds/red/trigger");
+        assert_eq!(POWER_LED_GREEN_TRIGGER, "/sys/class/leds/green/trigger");
+        assert_eq!(power_led_red(true), 0);
+        assert_eq!(power_led_green(true), 255);
+        assert_eq!(power_led_red(false), 255);
+        assert_eq!(power_led_green(false), 0);
     }
 
     #[test]

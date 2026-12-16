@@ -145,6 +145,32 @@ button:active {
   min-width: 4.5rem;
 }
 
+.vol-slider {
+  flex: 1;
+  min-width: 8rem;
+  align-self: center;
+  appearance: none;
+  height: 16px;
+  background: transparent;
+  cursor: pointer;
+  accent-color: var(--ok);
+}
+
+.vol-slider::-webkit-slider-runnable-track {
+  height: 4px;
+  background: var(--line);
+  border-radius: 4px;
+}
+
+.vol-slider::-webkit-slider-thumb {
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  margin-top: -6px;
+  border-radius: 50%;
+  background: var(--ink);
+}
+
 .host-row {
   display: flex;
   gap: 8px;
