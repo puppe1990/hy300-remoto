@@ -52,15 +52,23 @@ push_dnssink() {
 }
 
 set_persist() {
-  local hostname=$1
   adb_hy shell setprop persist.sys.txcz.nfmouse 0
   adb_hy shell setprop persist.sys.locale pt-BR
   adb_hy shell setprop persist.sys.timezone America/Sao_Paulo
-  adb_hy shell setprop persist.sys.hostname "$hostname"
   adb_hy shell settings put global auto_time_zone 0
   adb_hy shell settings put system screen_off_timeout 900000
   adb_hy shell settings put global stay_on_while_plugged_in 1
   adb_hy shell settings put secure screensaver_enabled 0
+}
+
+apply_identity() {
+  HY300_CASA_UNIT=2
+  export HY300_CASA_UNIT
+  if [ ${#FORCE_ARGS[@]} -gt 0 ]; then
+    "$ROOT/identity.sh" --force
+  else
+    "$ROOT/identity.sh"
+  fi
 }
 
 disable_bloat() {
@@ -106,18 +114,20 @@ else
 fi
 hostname=$(json_get "$decided" hostname)
 push_audio=$(json_get "$decided" pushAudio)
+mute_ir=$(json_get "$decided" muteIr)
 
 adb_hy remount >/dev/null
 
 push_overlay "$push_audio"
 push_dnssink
-set_persist "$hostname"
+set_persist
 disable_bloat "$decided"
 install_apps
+apply_identity
 if [ "$push_audio" = "true" ]; then
   restart_audio
 fi
 adb_hy shell am restart >/dev/null || true
 sleep 8
 adb_hy wait-for-device
-echo "Casa aplicada em $HY300_ADB_HOST hostname=$hostname audio=$push_audio"
+echo "Casa aplicada em $HY300_ADB_HOST hostname=$hostname audio=$push_audio muteIr=$mute_ir"

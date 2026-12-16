@@ -11,9 +11,11 @@ Tauri 2 no Mac: preview + pad + teclado do projetor HY300 via ADB wireless. Iden
 - Modo Mouse (sessão, default off): botão **Mouse** no pad; visor deixa de mandar `input tap` e passa `input mouse motionevent MOVE|DOWN|UP` no mesmo `mapTap`. MOVE junta 50 ms e pula pixel repetido. Esc sai do modo e não manda BACK; Voltar do pad sempre BACK. Lock próprio, separado de screencap e swipe. Não grava o modo. Não mexe em `persist.sys.txcz.nfmouse` nem `daemon12138`.
 - Trait `AdbDevice` / argv em `src-tauri/src/adb/mod.rs`; spawn+timeout em `adb/run.rs`. Testes não disparam o binário `adb` (só o caso do executável ausente e o timeout com um `sleep` fake).
 - Feature `desktop` (default) liga Tauri. CI: `cargo test --lib --no-default-features`. `build.rs` chama `tauri_build` só com `CARGO_FEATURE_DESKTOP`. Doctest de `AdbDevice` não roda em `--lib`; cubra com `FakeAdb`.
-- Mapas de tecla, tap, swipe, brilho, energia, lâmpada e mouse duplicados em Rust e `web/js/*.mjs` — goldens iguais. Do not merge them.
-- Status `ligado` é lâmpada/usuário, não ADB. IR power deixa o SoC no ar com `LegacyGlobalActions`; o pad lê `dumpsys window displays` (`mCurrentFocus`) e mostra `desligado`. Tela off/on do pad escreve Lcd_en e Lcd_power (0/255) via `adb shell sh -c` — não é KEYCODE_POWER (isso abre o desligar do Android). Status combina GlobalActions **ou** GPIO 0 (`combinePower`). Não mexer em `daemon12138`.
+- Mapas de tecla, tap, swipe, brilho, energia, lâmpada, home, volume e mouse duplicados em Rust e `web/js/*.mjs` — goldens iguais. Do not merge them.
+- Status `ligado` é lâmpada/usuário, não ADB. IR power deixa o SoC no ar com `LegacyGlobalActions`; o pad lê `dumpsys window displays` (`mCurrentFocus`) e mostra `desligado`. Power do pad **não** manda KEYCODE_POWER (abre o desligar do Android; o segundo toque confirma e mata o DNS da casa). Power e Tela on/off escrevem Lcd_en+Lcd_power (0/255) e o LED bicolor do botão de ligar (`red`/`green`: on → verde 255 + vermelho 0; off → vermelho 255 + verde 0, com `chmod 666` e `trigger none`) via `adb shell sh -c`. Ligar também dá tap 640,80 se GlobalActions estiver na frente. Status combina GlobalActions **ou** GPIO 0 (`combinePower`). Não mexer em `daemon12138`.
 - Brilho do pad: `persist.vendor.brightness.main` 0–100 passo 5 + `testgamma --brightness` (WB/gamma de `/system/bin/testgammatx.sh`). Não é keyevent. Não mexer em `daemon12138`.
+- Home do pad (e KeyH) lança `com.lifetv.app/.CasaActivity` via `am start -n`. KEYCODE_HOME (3) é ignorado pela config TXCZ e pelo QuickShare. Dual `home.mjs`/`home.rs`. Command `send_home`.
+- Vol ± do pad (e −/+) usam `cmd media_session volume --stream 3 --show --adj lower|raise`. Slider 0–15 usa `--get` / `--set INDEX`. `input keyevent` 24/25 não mexe no STREAM_MUSIC neste build. Dual `volume.mjs`/`volume.rs`. Commands `send_volume` / `get_volume` / `set_volume`. KEYCODES 24/25 ficam como golden AOSP. Sem fileira ◀◀ áudio ▶▶.
 - Ícone: `src-tauri/app-icon.png` → `./node_modules/.bin/tauri icon src-tauri/app-icon.png -o src-tauri/icons`. README mostra `docs/icon.png`. `tauri dev` não recarrega o Dock — reinicie depois de mudar o icns.
 - Local: `npm run dev`. Gate: `npm run ci`.
 
@@ -25,7 +27,7 @@ Tauri 2 no Mac: preview + pad + teclado do projetor HY300 via ADB wireless. Iden
 - Names: specific and unique. Avoid `data`, `handler`, `Manager`.
   Prefer names that return <5 grep hits in the codebase.
 - Types: explicit. No `any`. JS public APIs get JSDoc; Rust public APIs get rustdoc.
-- Dual key/tap/swipe/brightness/power/lamp/mouse maps are the allowed duplication. Extract anything else.
+- Dual key/tap/swipe/brightness/power/lamp/home/volume/mouse maps are the allowed duplication. Extract anything else.
 - Early returns over nested ifs. Max 2 levels of indentation for control flow.
 - Exception messages must include the offending value and expected shape.
 
@@ -55,7 +57,7 @@ Tauri 2 no Mac: preview + pad + teclado do projetor HY300 via ADB wireless. Iden
 ## Structure
 
 - Follow Tauri 2: `src-tauri/` crate, `web/` frontend, `test/*.test.mjs`.
-- `adb/mod.rs` trait+argv+CliAdb+FakeAdb; `adb/run.rs` spawn/timeout; `adb/raw.rs` Android 12 RGBA header → PNG; `keys.rs` / `tap.rs` / `host.rs` / `preview.rs` / `swipe.rs` / `brightness.rs` / `power.rs` / `lamp.rs` / `mouse.rs` duals of `web/js/*.mjs`; `main.rs` Tauri commands + `AdbSession`. Trait `AdbDevice` inclui `lamp_read`/`lamp_write` e `mouse`. Command `set_lamp` / `send_mouse`.
+- `adb/mod.rs` trait+argv+CliAdb+FakeAdb; `adb/run.rs` spawn/timeout; `adb/raw.rs` Android 12 RGBA header → PNG; `keys.rs` / `tap.rs` / `host.rs` / `preview.rs` / `swipe.rs` / `brightness.rs` / `power.rs` / `lamp.rs` / `home.rs` / `volume.rs` / `mouse.rs` duals of `web/js/*.mjs`; `main.rs` Tauri commands + `AdbSession`. Trait `AdbDevice` inclui `lamp_read`/`lamp_write`, `go_home`, `volume_adj`/`volume_get`/`volume_set` e `mouse`. Command `set_lamp` / `toggle_power` / `send_home` / `send_volume` / `get_volume` / `set_volume` / `send_mouse`.
 - Prefer small focused modules over god files.
 
 ## Formatting

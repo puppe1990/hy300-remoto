@@ -1,4 +1,5 @@
 import { fromEventCode, keycode } from './keys.mjs'
+import { clampVolume, volumeAdjFromPad } from './volume.mjs'
 import {
   BRIGHTNESS_DEFAULT,
   deltaFromPad,
@@ -31,7 +32,15 @@ const wrapEl = document.getElementById('preview-wrap')
 const hostInput = document.getElementById('host')
 const hostForm = document.getElementById('host-form')
 const brightValEl = document.getElementById('bright-val')
+const volSliderEl = document.getElementById('vol-slider')
+const volValEl = document.getElementById('vol-val')
 const mouseToggleEl = document.getElementById('mouse-toggle')
+
+const VOLUME_COALESCE_MS = 50
+let volDragging = false
+let lastSentVolume = null
+let volTimer = 0
+let pendingVolume = null
 
 let screen = { width: 1280, height: 720 }
 const previewLock = { inFlight: false }
@@ -50,7 +59,82 @@ function setStatus(kind, detail) {
   statusEl.classList.toggle('is-off', kind === 'disconnected' || kind === 'off')
 }
 
+async function sendHome() {
+  if (!invoke) return
+  try {
+    await invoke('send_home')
+  } catch (err) {
+    setStatus('error', String(err))
+  }
+}
+
+function showVolume(value) {
+  const n = clampVolume(Number(value))
+  volSliderEl.value = String(n)
+  volValEl.textContent = String(n)
+}
+
+async function refreshVolume() {
+  if (!invoke || volDragging) return
+  try {
+    const n = await invoke('get_volume')
+    lastSentVolume = n
+    showVolume(n)
+  } catch (err) {
+    setStatus('error', String(err))
+  }
+}
+
+async function sendVolumeIndex(index) {
+  if (!invoke) return
+  const n = clampVolume(Number(index))
+  if (n === lastSentVolume) return
+  try {
+    const next = await invoke('set_volume', { index: n })
+    lastSentVolume = next
+    showVolume(next)
+  } catch (err) {
+    setStatus('error', String(err))
+  }
+}
+
+function queueVolume(index) {
+  const n = clampVolume(Number(index))
+  showVolume(n)
+  pendingVolume = n
+  if (!volTimer) {
+    volTimer = window.setTimeout(flushVolume, VOLUME_COALESCE_MS)
+  }
+}
+
+function flushVolume() {
+  volTimer = 0
+  if (pendingVolume == null) return
+  const n = pendingVolume
+  pendingVolume = null
+  void sendVolumeIndex(n)
+}
+
+async function sendVolume(adj) {
+  if (!invoke) return
+  try {
+    await invoke('send_volume', { adj })
+    await refreshVolume()
+  } catch (err) {
+    setStatus('error', String(err))
+  }
+}
+
 async function sendKey(id) {
+  if (id === 'home') {
+    await sendHome()
+    return
+  }
+  const vol = volumeAdjFromPad(id)
+  if (vol) {
+    await sendVolume(vol)
+    return
+  }
   const code = keycode(id)
   if (code == null || !invoke) return
   try {
@@ -217,7 +301,7 @@ function onPreviewPointerUp(event) {
 }
 
 function onKeyDown(event) {
-  if (event.target === hostInput) return
+  if (event.target instanceof HTMLInputElement) return
   const mouseEsc = escapeExitsMouseMode(mouseOn, event.code)
   if (mouseEsc.consume) {
     event.preventDefault()
@@ -311,6 +395,16 @@ async function setLamp(id) {
   }
 }
 
+async function togglePower() {
+  if (!invoke) return
+  try {
+    const next = await invoke('toggle_power')
+    setStatus(next === 'off' ? 'off' : 'connected')
+  } catch (err) {
+    setStatus('error', String(err))
+  }
+}
+
 async function refreshPreview() {
   if (!invoke) return
   if (!takePreviewLock(previewLock)) return
@@ -351,6 +445,11 @@ async function boot() {
     } catch (_err) {
       showBrightness(BRIGHTNESS_DEFAULT)
     }
+    try {
+      await refreshVolume()
+    } catch (_err) {
+      /* slider stays at HTML default until the first get */
+    }
   } catch (err) {
     setStatus('error', String(err))
   }
@@ -387,6 +486,26 @@ document.querySelectorAll('[data-bright]').forEach((btn) => {
 })
 document.querySelectorAll('[data-lamp]').forEach((btn) => {
   btn.addEventListener('click', () => setLamp(btn.dataset.lamp))
+})
+document.getElementById('power-toggle').addEventListener('click', () => togglePower())
+volSliderEl.addEventListener('pointerdown', () => {
+  volDragging = true
+})
+volSliderEl.addEventListener('pointerup', () => {
+  volDragging = false
+})
+volSliderEl.addEventListener('pointercancel', () => {
+  volDragging = false
+})
+volSliderEl.addEventListener('input', (event) => queueVolume(event.target.value))
+volSliderEl.addEventListener('change', (event) => {
+  volDragging = false
+  if (volTimer) {
+    window.clearTimeout(volTimer)
+    volTimer = 0
+  }
+  pendingVolume = null
+  void sendVolumeIndex(event.target.value)
 })
 mouseToggleEl.addEventListener('click', () => {
   setMouseMode(toggleMouseMode(mouseOn))

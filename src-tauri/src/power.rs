@@ -34,6 +34,33 @@ pub fn combine_power(focus: &str, lamp_on: bool) -> &'static str {
     }
 }
 
+/// Tap outside the centered Android shutdown frame. KEYCODE_POWER would confirm it.
+pub const POWER_DIALOG_TAP: (i32, i32) = (640, 80);
+
+/// Next lamp state for pad Power. Never KEYCODE_POWER (that confirms shutdown).
+///
+/// ```
+/// use hy300_remoto::power::next_power;
+/// assert_eq!(next_power("on", true), "off");
+/// ```
+pub fn next_power(focus: &str, lamp_on: bool) -> &'static str {
+    if combine_power(focus, lamp_on) == "on" {
+        "off"
+    } else {
+        "on"
+    }
+}
+
+/// Dismiss LegacyGlobalActions only when it has focus.
+///
+/// ```
+/// use hy300_remoto::power::should_dismiss_power_dialog;
+/// assert!(should_dismiss_power_dialog("off"));
+/// ```
+pub fn should_dismiss_power_dialog(focus: &str) -> bool {
+    focus == "off"
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -68,5 +95,16 @@ mod tests {
         assert_eq!(combine_power("off", true), "off");
         assert_eq!(combine_power("on", false), "off");
         assert_eq!(combine_power("off", false), "off");
+    }
+
+    #[test]
+    fn power_toggles_lamp_not_android_shutdown() {
+        assert_eq!(next_power("on", true), "off");
+        assert_eq!(next_power("off", true), "on");
+        assert_eq!(next_power("on", false), "on");
+        assert_eq!(next_power("off", false), "on");
+        assert_eq!(POWER_DIALOG_TAP, (640, 80));
+        assert!(should_dismiss_power_dialog("off"));
+        assert!(!should_dismiss_power_dialog("on"));
     }
 }

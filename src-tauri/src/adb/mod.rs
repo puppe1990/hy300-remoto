@@ -43,6 +43,10 @@ pub trait AdbDevice {
     fn window_dump(&self) -> Result<String, AdbError>;
     fn lamp_read(&self) -> Result<String, AdbError>;
     fn lamp_write(&self, on: bool) -> Result<(), AdbError>;
+    fn go_home(&self) -> Result<(), AdbError>;
+    fn volume_adj(&self, adj: &str) -> Result<(), AdbError>;
+    fn volume_get(&self) -> Result<i32, AdbError>;
+    fn volume_set(&self, index: i32) -> Result<i32, AdbError>;
 }
 
 pub fn connect_args(host: &str) -> Vec<String> {
@@ -180,8 +184,26 @@ pub fn lamp_read_args(host: &str) -> Vec<String> {
     ]
 }
 
+pub fn home_args(host: &str) -> Vec<String> {
+    crate::home::home_args(host)
+}
+
+pub fn volume_args(host: &str, adj: &str) -> Vec<String> {
+    crate::volume::volume_args(host, adj)
+}
+
+pub fn volume_get_args(host: &str) -> Vec<String> {
+    crate::volume::volume_get_args(host)
+}
+
+pub fn volume_set_args(host: &str, index: i32) -> Vec<String> {
+    crate::volume::volume_set_args(host, index)
+}
+
 pub fn lamp_write_args(host: &str, on: bool) -> Vec<String> {
     let v = crate::lamp::write_value(on);
+    let red = crate::lamp::power_led_red(on);
+    let green = crate::lamp::power_led_green(on);
     vec![
         "-s".into(),
         host.into(),
@@ -189,7 +211,13 @@ pub fn lamp_write_args(host: &str, on: bool) -> Vec<String> {
         "sh".into(),
         "-c".into(),
         format!(
-            "echo {v} > {}; echo {v} > {}",
+            "chmod 666 {} {}; echo none > {}; echo {red} > {}; echo none > {}; echo {green} > {}; echo {v} > {}; echo {v} > {}",
+            crate::lamp::POWER_LED_RED_PATH,
+            crate::lamp::POWER_LED_GREEN_PATH,
+            crate::lamp::POWER_LED_RED_TRIGGER,
+            crate::lamp::POWER_LED_RED_PATH,
+            crate::lamp::POWER_LED_GREEN_TRIGGER,
+            crate::lamp::POWER_LED_GREEN_PATH,
             crate::lamp::LAMP_EN_PATH,
             crate::lamp::LAMP_POWER_PATH
         ),
@@ -202,8 +230,26 @@ pub fn picture_lamp(adb: &impl AdbDevice) -> Result<bool, AdbError> {
 }
 
 pub fn set_picture_lamp(adb: &impl AdbDevice, on: bool) -> Result<bool, AdbError> {
+    let focus = if on {
+        picture_power(adb).unwrap_or("on")
+    } else {
+        "on"
+    };
     adb.lamp_write(on)?;
+    if on && crate::power::should_dismiss_power_dialog(focus) {
+        let (x, y) = crate::power::POWER_DIALOG_TAP;
+        adb.tap(x, y)?;
+    }
     Ok(on)
+}
+
+/// Pad Power: GPIO lamp on/off. Never KEYCODE_POWER (that confirms Android shutdown).
+pub fn toggle_picture_power(adb: &impl AdbDevice) -> Result<&'static str, AdbError> {
+    let focus = picture_power(adb).unwrap_or("on");
+    let lamp_on = picture_lamp(adb).unwrap_or(true);
+    let next = crate::power::next_power(focus, lamp_on);
+    set_picture_lamp(adb, next == "on")?;
+    Ok(next)
 }
 
 /// `on` unless Android's power-off confirm has focus. SoC/ADB may still be up.
@@ -300,6 +346,25 @@ impl AdbDevice for CliAdb {
     fn lamp_write(&self, on: bool) -> Result<(), AdbError> {
         self.run(&lamp_write_args(&self.host, on)).map(|_| ())
     }
+
+    fn go_home(&self) -> Result<(), AdbError> {
+        self.run(&home_args(&self.host)).map(|_| ())
+    }
+
+    fn volume_adj(&self, adj: &str) -> Result<(), AdbError> {
+        self.run(&volume_args(&self.host, adj)).map(|_| ())
+    }
+
+    fn volume_get(&self) -> Result<i32, AdbError> {
+        let out = self.run(&volume_get_args(&self.host))?;
+        crate::volume::parse_get(&String::from_utf8_lossy(&out)).map_err(AdbError::new)
+    }
+
+    fn volume_set(&self, index: i32) -> Result<i32, AdbError> {
+        let n = crate::volume::clamp_volume(index);
+        self.run(&volume_set_args(&self.host, n))?;
+        Ok(n)
+    }
 }
 
 #[derive(Default)]
@@ -314,6 +379,9 @@ pub struct FakeAdb {
     pub testgamma: RefCell<Vec<i32>>,
     pub window: RefCell<String>,
     pub lamp: RefCell<i32>,
+    pub homes: RefCell<Vec<String>>,
+    pub volumes: RefCell<Vec<String>>,
+    pub volume_index: RefCell<i32>,
     pub png: Vec<u8>,
     pub fail: Option<String>,
 }
@@ -413,6 +481,40 @@ impl AdbDevice for FakeAdb {
         }
         *self.lamp.borrow_mut() = crate::lamp::write_value(on);
         Ok(())
+    }
+
+    fn go_home(&self) -> Result<(), AdbError> {
+        if let Some(msg) = &self.fail {
+            return Err(AdbError::new(msg.clone()));
+        }
+        self.homes
+            .borrow_mut()
+            .push(crate::home::HOME_COMPONENT.into());
+        Ok(())
+    }
+
+    fn volume_adj(&self, adj: &str) -> Result<(), AdbError> {
+        if let Some(msg) = &self.fail {
+            return Err(AdbError::new(msg.clone()));
+        }
+        self.volumes.borrow_mut().push(adj.to_string());
+        Ok(())
+    }
+
+    fn volume_get(&self) -> Result<i32, AdbError> {
+        if let Some(msg) = &self.fail {
+            return Err(AdbError::new(msg.clone()));
+        }
+        Ok(*self.volume_index.borrow())
+    }
+
+    fn volume_set(&self, index: i32) -> Result<i32, AdbError> {
+        if let Some(msg) = &self.fail {
+            return Err(AdbError::new(msg.clone()));
+        }
+        let n = crate::volume::clamp_volume(index);
+        *self.volume_index.borrow_mut() = n;
+        Ok(n)
     }
 }
 
@@ -546,13 +648,65 @@ mod tests {
         let script = &write[5];
         assert!(script.contains(crate::lamp::LAMP_EN_PATH), "{script}");
         assert!(script.contains(crate::lamp::LAMP_POWER_PATH), "{script}");
+        assert!(script.contains(crate::lamp::POWER_LED_RED_PATH), "{script}");
+        assert!(
+            script.contains(crate::lamp::POWER_LED_GREEN_PATH),
+            "{script}"
+        );
+        assert!(script.contains("chmod 666"), "{script}");
+        assert!(script.contains("echo none >"), "{script}");
         assert!(
             script.contains(&crate::lamp::write_value(on).to_string()),
+            "{script}"
+        );
+        assert!(
+            script.contains(&crate::lamp::power_led_red(on).to_string()),
+            "{script}"
+        );
+        assert!(
+            script.contains(&crate::lamp::power_led_green(on).to_string()),
             "{script}"
         );
         assert!(gamma
             .windows(2)
             .any(|w| w[0] == "--target_gamma" && w[1] == "1.8"));
+        let home = home_args(&host);
+        assert_eq!(
+            home,
+            vec![
+                "-s".into(),
+                host.clone(),
+                "shell".into(),
+                "am".into(),
+                "start".into(),
+                "-n".into(),
+                crate::home::HOME_COMPONENT.into(),
+            ]
+        );
+        assert!(
+            !home.iter().any(|a| a == "keyevent" || a == "input"),
+            "{home:?}"
+        );
+        assert_eq!(crate::home::HOME_COMPONENT, "com.lifetv.app/.CasaActivity");
+        let vol = volume_args(&host, "lower");
+        assert_eq!(vol, crate::volume::volume_args(&host, "lower"));
+        assert!(
+            !vol.iter().any(|a| a == "keyevent" || a == "input"),
+            "{vol:?}"
+        );
+        let vol_get = volume_get_args(&host);
+        assert_eq!(vol_get, crate::volume::volume_get_args(&host));
+        assert!(
+            !vol_get.iter().any(|a| a == "keyevent" || a == "input"),
+            "{vol_get:?}"
+        );
+        let index: i32 = (0i32..=15i32).fake();
+        let vol_set = volume_set_args(&host, index);
+        assert_eq!(vol_set, crate::volume::volume_set_args(&host, index));
+        assert!(
+            !vol_set.iter().any(|a| a == "keyevent" || a == "input"),
+            "{vol_set:?}"
+        );
     }
 
     fn fake_raw_frame(width: u32, height: u32, pixel: [u8; 4]) -> Vec<u8> {
@@ -665,6 +819,80 @@ mod tests {
         assert_eq!(picture_lamp(&fake).unwrap(), true);
         assert_eq!(set_picture_lamp(&fake, false).unwrap(), false);
         assert_eq!(*fake.lamp.borrow(), 0);
+    }
+
+    #[test]
+    fn fake_set_lamp_on_dismisses_global_actions_without_power_key() {
+        let fake = FakeAdb::default();
+        *fake.window.borrow_mut() =
+            "  mCurrentFocus=Window{c85f1b1 u0 LegacyGlobalActions}\n".into();
+        *fake.lamp.borrow_mut() = 0;
+        assert_eq!(set_picture_lamp(&fake, true).unwrap(), true);
+        assert_eq!(*fake.lamp.borrow(), 255);
+        assert_eq!(*fake.taps.borrow(), vec![crate::power::POWER_DIALOG_TAP]);
+        assert!(fake.keys.borrow().is_empty(), "{:?}", fake.keys.borrow());
+    }
+
+    #[test]
+    fn fake_toggle_power_never_sends_keycode_power() {
+        let fake = FakeAdb::default();
+        *fake.lamp.borrow_mut() = 255;
+        assert_eq!(toggle_picture_power(&fake).unwrap(), "off");
+        assert_eq!(*fake.lamp.borrow(), 0);
+        assert!(fake.taps.borrow().is_empty(), "{:?}", fake.taps.borrow());
+        assert!(fake.keys.borrow().is_empty(), "{:?}", fake.keys.borrow());
+
+        *fake.window.borrow_mut() =
+            "  mCurrentFocus=Window{c85f1b1 u0 LegacyGlobalActions}\n".into();
+        assert_eq!(toggle_picture_power(&fake).unwrap(), "on");
+        assert_eq!(*fake.lamp.borrow(), 255);
+        assert_eq!(*fake.taps.borrow(), vec![crate::power::POWER_DIALOG_TAP]);
+        assert!(
+            !fake.keys.borrow().contains(&26),
+            "KEYCODE_POWER {:?}",
+            fake.keys.borrow()
+        );
+    }
+
+    #[test]
+    fn fake_volume_adj_never_sends_keycode_volume() {
+        let fake = FakeAdb::default();
+        fake.volume_adj("lower").unwrap();
+        assert_eq!(*fake.volumes.borrow(), vec!["lower"]);
+        assert!(fake.keys.borrow().is_empty(), "{:?}", fake.keys.borrow());
+        assert!(
+            !fake.keys.borrow().contains(&25),
+            "KEYCODE_VOLUME_DOWN {:?}",
+            fake.keys.borrow()
+        );
+    }
+
+    #[test]
+    fn fake_volume_set_never_sends_keycode_volume() {
+        let fake = FakeAdb::default();
+        assert_eq!(fake.volume_set(7).unwrap(), 7);
+        assert_eq!(fake.volume_get().unwrap(), 7);
+        assert_eq!(fake.volume_set(99).unwrap(), 15);
+        assert_eq!(fake.volume_get().unwrap(), 15);
+        assert!(fake.keys.borrow().is_empty(), "{:?}", fake.keys.borrow());
+        assert!(
+            !fake.keys.borrow().contains(&24),
+            "KEYCODE_VOLUME_UP {:?}",
+            fake.keys.borrow()
+        );
+    }
+
+    #[test]
+    fn fake_go_home_never_sends_keycode_home() {
+        let fake = FakeAdb::default();
+        fake.go_home().unwrap();
+        assert_eq!(*fake.homes.borrow(), vec![crate::home::HOME_COMPONENT]);
+        assert!(fake.keys.borrow().is_empty(), "{:?}", fake.keys.borrow());
+        assert!(
+            !fake.keys.borrow().contains(&3),
+            "KEYCODE_HOME {:?}",
+            fake.keys.borrow()
+        );
     }
 
     #[test]

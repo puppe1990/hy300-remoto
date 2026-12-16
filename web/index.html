@@ -30,12 +30,26 @@
         <div class="row">
           <button type="button" data-key="back">Voltar</button>
           <button type="button" data-key="home">Home</button>
-          <button type="button" data-key="power">Power</button>
+          <button type="button" id="power-toggle">Power</button>
         </div>
         <div class="row vol">
           <button type="button" data-key="vol_down">Vol −</button>
           <button type="button" data-key="mute">Mudo</button>
           <button type="button" data-key="vol_up">Vol +</button>
+        </div>
+        <div class="row vol">
+          <span class="hint">0</span>
+          <input
+            type="range"
+            id="vol-slider"
+            class="vol-slider"
+            min="0"
+            max="15"
+            step="1"
+            value="10"
+            aria-label="Volume"
+          />
+          <span class="hint" id="vol-val">—</span>
         </div>
         <div class="row vol">
           <button type="button" data-bright="bright_down">Brilho −</button>
@@ -49,11 +63,6 @@
         </div>
         <div class="row vol">
           <button type="button" id="mouse-toggle" aria-pressed="false">Mouse</button>
-        </div>
-        <div class="row vol">
-          <button type="button" data-key="rew" aria-label="Voltar áudio">◀◀</button>
-          <span class="hint">áudio</span>
-          <button type="button" data-key="ff" aria-label="Avançar áudio">▶▶</button>
         </div>
       </div>
       <form class="host-row" id="host-form">
