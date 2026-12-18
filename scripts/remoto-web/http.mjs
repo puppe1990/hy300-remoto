@@ -1,8 +1,9 @@
-/** HTTP local do remoto: estáticos de `web/`, `/invoke/*` e proxy/connect. */
+/** HTTP local do remoto: estáticos de `web/`, `/invoke/*`, streams e proxy/connect. */
 import { readFile } from 'node:fs/promises'
 import http from 'node:http'
 import net from 'node:net'
 import { basename, resolve, sep } from 'node:path'
+import { AUDIO_CHANNELS, AUDIO_MIME, AUDIO_RATE } from './audio.mjs'
 import { injectTauriShim } from './shim.mjs'
 import { STREAM_HEIGHT, STREAM_MIME, STREAM_WIDTH } from './stream.mjs'
 
@@ -71,6 +72,7 @@ async function routeRequest(req, res, context) {
   const localPath = resolveLocalPath(req.url, context.localHosts)
   if (localPath === null) return forwardProxy(req, res)
   if (localPath === '/stream/preview') return servePreviewStream(req, res, context)
+  if (localPath === '/stream/audio') return serveAudioStream(req, res, context)
   if (localPath === '/invoke' || localPath.startsWith('/invoke/')) {
     return serveInvoke(req, res, localPath, context)
   }
@@ -86,6 +88,23 @@ function servePreviewStream(req, res, context) {
     'cache-control': 'no-store',
     'x-frame-width': String(STREAM_WIDTH),
     'x-frame-height': String(STREAM_HEIGHT),
+  })
+  res.flushHeaders()
+  res.on('close', () => source.destroy())
+  source.on('error', () => res.destroy())
+  source.pipe(res)
+}
+
+function serveAudioStream(req, res, context) {
+  if (req.method !== 'GET')
+    return sendText(res, 405, `método ${req.method} não é GET em /stream/audio`)
+  const source = context.audioStream()
+  res.writeHead(200, {
+    'content-type': AUDIO_MIME,
+    'cache-control': 'no-store',
+    'x-audio-rate': String(AUDIO_RATE),
+    'x-audio-channels': String(AUDIO_CHANNELS),
+    'x-audio-format': 's16le',
   })
   res.flushHeaders()
   res.on('close', () => source.destroy())
