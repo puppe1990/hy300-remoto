@@ -13,7 +13,6 @@ import {
   AUDIO_MIME,
   AUDIO_RATE,
   AudioStream,
-  StereoToMono,
   audioCaptureArgs,
   audioPushArgs,
 } from '../scripts/remoto-web/audio.mjs'
@@ -79,8 +78,8 @@ test('audioCaptureArgs chama app_process com root e o jar no /data/local/tmp', (
   ])
   assert.equal(AUDIO_JAR_REMOTE, '/data/local/tmp/hy300-audio.jar')
   assert.equal(AUDIO_RATE, 48000)
-  assert.equal(AUDIO_CHANNELS, 1)
-  assert.equal(AUDIO_MIME, 'audio/L16; rate=48000; channels=1')
+  assert.equal(AUDIO_CHANNELS, 2)
+  assert.equal(AUDIO_MIME, 'audio/L16; rate=48000; channels=2')
 })
 
 test('audioPushArgs empurra o jar local para o caminho remoto', () => {
@@ -94,29 +93,7 @@ test('audioPushArgs empurra o jar local para o caminho remoto', () => {
   ])
 })
 
-test('StereoToMono faz a média L/R e segura frame partido entre chunks', () => {
-  const downmix = new StereoToMono()
-  const pair = Buffer.concat([stereoFrame(100, 200), stereoFrame(-100, -300)])
-  const first = downmix.push(pair.subarray(0, 5))
-  assert.equal(first.length, 2)
-  assert.equal(first.readInt16LE(0), 150)
-  const second = downmix.push(Buffer.concat([pair.subarray(5), stereoFrame(1000, -1000)]))
-  assert.equal(second.length, 4)
-  assert.equal(second.readInt16LE(0), -200)
-  assert.equal(second.readInt16LE(2), 0)
-})
-
-test('StereoToMono ignora chunk vazio e byte solto sem frame', () => {
-  const downmix = new StereoToMono()
-  assert.equal(downmix.push(Buffer.alloc(0)).length, 0)
-  assert.equal(downmix.push(Buffer.from([1, 2, 3])).length, 0)
-  const mono = downmix.push(Buffer.concat([Buffer.from([0]), stereoFrame(0, 0)]))
-  assert.equal(mono.length, 4)
-  assert.equal(mono.readInt16LE(0), 258)
-  assert.equal(mono.readInt16LE(2), 0)
-})
-
-test('AudioStream empurra o jar, roda a captura e entrega PCM mono', async () => {
+test('AudioStream empurra o jar, roda a captura e entrega PCM estéreo cru', async () => {
   const host = `${faker.internet.ipv4()}:3268`
   const jarPath = '/repo/scripts/remoto-web/audio/hy300-audio.jar'
   const pushes = []
@@ -140,8 +117,12 @@ test('AudioStream empurra o jar, roda a captura e entrega PCM mono', async () =>
   assert.equal(spawns[0].bin, 'adb')
   assert.deepEqual(spawns[0].args, audioCaptureArgs(host))
   spawns[0].child.stdout.write(stereoFrame(100, 300))
+  spawns[0].child.stdout.write(stereoFrame(-200, 1000))
   await nextTick()
-  assert.equal(Buffer.concat(chunks).readInt16LE(0), 200)
+  assert.deepEqual(
+    Buffer.concat(chunks),
+    Buffer.concat([stereoFrame(100, 300), stereoFrame(-200, 1000)]),
+  )
   stream.destroy()
   await nextTick()
   assert.deepEqual(spawns[0].child.killed, ['SIGKILL'])
@@ -192,7 +173,7 @@ test('AudioStream sem restart: saída da captura vira erro com stderr', async ()
   assert.match(errors[0].message, /captura de áudio.*exit 1.*precisa de root/)
 })
 
-test('GET /stream/audio devolve PCM mono com rate/channels', async () => {
+test('GET /stream/audio devolve PCM estéreo com rate/channels', async () => {
   const configDir = mkdtempSync(join(tmpdir(), 'hy300-audio-'))
   const pcm = Buffer.from([0x10, 0x00, 0xf0, 0xff])
   const instance = await createRemotoServer({
@@ -210,7 +191,7 @@ test('GET /stream/audio devolve PCM mono com rate/channels', async () => {
     assert.equal(reply.status, 200)
     assert.equal(reply.headers['content-type'], AUDIO_MIME)
     assert.equal(reply.headers['x-audio-rate'], '48000')
-    assert.equal(reply.headers['x-audio-channels'], '1')
+    assert.equal(reply.headers['x-audio-channels'], '2')
     assert.equal(reply.headers['cache-control'], 'no-store')
     assert.deepEqual(reply.body, pcm)
   } finally {
