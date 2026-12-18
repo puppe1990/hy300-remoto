@@ -83,6 +83,13 @@ export class CliAdb {
     return (await this.run(getpropArgs(this.host, name))).toString('utf8')
   }
 
+  /** @param {number} [timeoutMs] */
+  async deviceModel(timeoutMs) {
+    const options = timeoutMs == null ? undefined : { timeoutMs }
+    const raw = await this.run(getpropArgs(this.host, 'ro.product.model'), options)
+    return raw.toString('utf8').trim()
+  }
+
   /** @param {string} name @param {string} value */
   async setprop(name, value) {
     await this.run(setpropArgs(this.host, name, value))

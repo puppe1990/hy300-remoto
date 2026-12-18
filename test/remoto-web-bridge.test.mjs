@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { faker } from '@faker-js/faker'
 import { DEFAULT_HOST } from '../web/js/host.mjs'
 import { createBridge } from '../scripts/remoto-web/bridge.mjs'
 
@@ -40,11 +41,15 @@ function fakeAdb() {
   }
 }
 
-function setup() {
+function setup(options = {}) {
   const configDir = mkdtempSync(join(tmpdir(), 'hy300-bridge-'))
   const { adb, calls } = fakeAdb()
   const session = { host: DEFAULT_HOST, configDir }
-  const invoke = createBridge({ session, makeAdb: () => adb })
+  const invoke = createBridge({
+    session,
+    makeAdb: () => adb,
+    ...(options.discover ? { discover: options.discover } : {}),
+  })
   return { invoke, calls, session, configDir }
 }
 
@@ -107,6 +112,7 @@ test('brilho, lâmpada, power e preview_frame funcionam pela bridge', async () =
   assert.equal(frame.power, 'on')
   assert.ok(calls.some((call) => call[0] === 'setprop' && call[2] === '55'))
   assert.ok(calls.some((call) => call[0] === 'testgamma' && call[1] === 55))
+  assert.equal(await invoke('get_power'), 'on')
 })
 
 test('argumentos inválidos citam valor e forma esperada', async () => {
@@ -126,4 +132,40 @@ test('argumentos inválidos citam valor e forma esperada', async () => {
 test('comando desconhecido lista os comandos aceitos', async () => {
   const { invoke } = setup()
   await assert.rejects(() => invoke('sumir'), /sumir.*preview_frame/)
+})
+
+test('discover_host acha, grava host.json e troca a sessão', async () => {
+  const found = `192.168.15.${faker.number.int({ min: 2, max: 250 })}:3268`
+  const seen = []
+  const { invoke, calls, session, configDir } = setup({
+    discover: async (currentHost) => {
+      seen.push(currentHost)
+      return found
+    },
+  })
+  try {
+    assert.deepEqual(await invoke('discover_host'), { host: found })
+    assert.equal(session.host, found)
+    assert.deepEqual(seen, [DEFAULT_HOST])
+    assert.deepEqual(JSON.parse(readFileSync(join(configDir, 'host.json'), 'utf8')), {
+      host: found,
+    })
+    assert.equal(calls.length, 0)
+  } finally {
+    rmSync(configDir, { recursive: true, force: true })
+  }
+})
+
+test('discover_host mantém o host e cita o erro quando nada é achado', async () => {
+  const { invoke, session, configDir } = setup({
+    discover: async () => {
+      throw new Error('nenhum HY300 (rk3326_sgo) encontrado na rede')
+    },
+  })
+  try {
+    await assert.rejects(() => invoke('discover_host'), /nenhum HY300.*rk3326_sgo/)
+    assert.equal(session.host, DEFAULT_HOST)
+  } finally {
+    rmSync(configDir, { recursive: true, force: true })
+  }
 })

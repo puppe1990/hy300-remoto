@@ -6,6 +6,7 @@ import {
   pictureLamp,
   picturePower,
   previewFrame,
+  previewPower,
   setPictureLamp,
   togglePicturePower,
 } from '../scripts/remoto-web/commands.mjs'
@@ -127,6 +128,15 @@ test('preview_frame junta PNG, tamanho e status combinado', async () => {
   assert.equal(frame.power, 'on')
   const dark = fakeAdb({ lamp: '0\n' })
   assert.equal((await previewFrame(dark.adb)).power, 'off')
+})
+
+test('previewPower combina foco e GPIO como o preview_frame', async () => {
+  assert.equal(await previewPower(fakeAdb({ lamp: '255\n' }).adb), 'on')
+  const off = fakeAdb({
+    lamp: '0\n',
+    window: 'mCurrentFocus=Window{1 u0 LegacyGlobalActions}',
+  })
+  assert.equal(await previewPower(off.adb), 'off')
 })
 
 test('preview_frame usa 1280×720 quando o PNG não tem IHDR', async () => {

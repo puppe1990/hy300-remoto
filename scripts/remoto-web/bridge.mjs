@@ -5,30 +5,47 @@ import {
   nudgePictureBrightness,
   pictureBrightness,
   previewFrame,
+  previewPower,
   setPictureLamp,
   togglePicturePower,
 } from './commands.mjs'
+import { discoverHy300Host } from './discover.mjs'
+
+const IDENTIFY_TIMEOUT_MS = 1500
 
 /**
  * Monta o dispatcher `invoke(command, args)` com a sessão (host mutável).
- * @param {{session: {host: string, configDir: string}, makeAdb: (host: string) => object}} deps
+ * @param {{session: {host: string, configDir: string}, makeAdb: (host: string) => object, discover?: (currentHost: string) => Promise<string>}} deps
  * @returns {(command: string, args?: Record<string, unknown>) => Promise<unknown>}
  * @example
  * const invoke = createBridge({ session, makeAdb })
  */
-export function createBridge({ session, makeAdb }) {
+export function createBridge({ session, makeAdb, discover }) {
   const adb = () => makeAdb(session.host)
-  const invokers = buildInvokers(session, adb)
+  const identifyModel = async (host) => {
+    const candidate = makeAdb(host)
+    await candidate.connect()
+    return candidate.deviceModel(IDENTIFY_TIMEOUT_MS)
+  }
+  const discoverHost =
+    discover ?? ((currentHost) => discoverHy300Host({ currentHost, identifyModel }))
+  const invokers = buildInvokers(session, adb, discoverHost)
   return async function invoke(command, args = {}) {
     if (!Object.hasOwn(invokers, command)) throw unknownCommand(command, Object.keys(invokers))
     return invokers[command](args ?? {})
   }
 }
 
-function buildInvokers(session, adb) {
+function buildInvokers(session, adb, discoverHost) {
   return {
     get_host: () => ({ host: session.host }),
     set_host: (args) => setSessionHost(session, args),
+    discover_host: async () => {
+      const found = await discoverHost(session.host)
+      const saved = saveHost(session.configDir, found)
+      session.host = saved.host
+      return saved
+    },
     connect_host: async () => {
       await adb().connect()
       return null
@@ -67,6 +84,7 @@ function buildInvokers(session, adb) {
     nudge_brightness: (args) => nudgePictureBrightness(adb(), integerArg(args.delta, 'delta')),
     set_lamp: (args) => setPictureLamp(adb(), booleanArg(args.on, 'on')),
     toggle_power: () => togglePicturePower(adb()),
+    get_power: () => previewPower(adb()),
     preview_frame: () => previewFrame(adb()),
   }
 }
