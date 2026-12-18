@@ -25,6 +25,7 @@ wait_wlan_ip() {
 
 write_conf() {
   ipaddr=$1
+  # IPv4-only listeners: dnsmasq 2.51 spins on accept4 EINVAL when IPv6 addresses disappear.
   cat >"$DIR/dnsmasq.conf" <<EOF
 domain-needed
 bogus-priv
@@ -37,8 +38,6 @@ addn-hosts=$DIR/hosts
 listen-address=127.0.0.1
 listen-address=$ipaddr
 bind-interfaces
-interface=$IFACE
-no-dhcp-interface=$IFACE
 cache-size=10000
 pid-file=$DIR/dnsmasq.pid
 user=root
@@ -64,4 +63,13 @@ ipaddr=$(wait_wlan_ip) || {
 stop_old
 write_conf "$ipaddr"
 echo dnssink >/sys/power/wake_lock
+# Android dnsmasq watches stdin for tethering commands. Keep it open without EOF.
+control_dir=$(mktemp -d "$DIR/control.XXXXXX") || exit 1
+if ! mkfifo "$control_dir/input"; then
+  rmdir "$control_dir"
+  exit 1
+fi
+exec 0<>"$control_dir/input"
+rm -f "$control_dir/input"
+rmdir "$control_dir"
 exec /system/bin/dnsmasq -C "$DIR/dnsmasq.conf" -k -x "$DIR/dnsmasq.pid"
