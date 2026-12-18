@@ -22,14 +22,14 @@ npm run dev
 
 `npm run web` serve `web/` em `0.0.0.0:18770` com `POST /invoke/<cmd>` (o mesmo contrato do `invoke` do Tauri, via `adb` do PATH). É o que o app Android `com.gestaobem.hy300remoto` abre em `http://192.168.15.3:18770/`.
 
-No celular (Termux, sem o Mac), o servidor roda em `127.0.0.1:18770` e o WebView chega nele pelo proxy global + recriação da activity:
+No celular (Termux, sem o Mac), o servidor roda em `127.0.0.1:18770` e um watcher abre o app pelo proxy global: ao abrir o app pelo ícone ele liga o `http_proxy`, recria a activity (o WebView ignora o proxy só no boot do processo) e, ao fechar o app, limpa o proxy.
 
 ```bash
 ./scripts/remoto-web/phone/start.sh
 ./scripts/remoto-web/phone/stop.sh
 ```
 
-`start.sh` precisa de `node` e `adb` no Termux e do app instalado; `stop.sh` limpa o proxy global e para o servidor.
+`start.sh` precisa de `node` e `adb` no Termux e do app instalado; `stop.sh` limpa o proxy global e para watcher + servidor. `scripts/remoto-web/phone/boot.sh` (sem abrir o app) pode ser chamado no boot do Termux.
 
 DNS sinkhole da LAN Puppe (dnsmasq de fábrica no HY300): spec `docs/superpowers/specs/2026-11-10-hy300-dnssink-design.md`.
 

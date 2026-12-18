@@ -1,8 +1,9 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# Modo celular (Termux): servidor local + app WebView com proxy global.
+# Modo celular (Termux): servidor local + watcher + app WebView pelo proxy global.
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)"
 APP="com.gestaobem.hy300remoto"
 ACTIVITY="$APP/.MainActivity"
 PORT="${HY300_WEB_PORT:-18770}"
@@ -10,8 +11,10 @@ PROXY="127.0.0.1:$PORT"
 ADB="${ADB:-adb}"
 STATE_DIR="${XDG_RUNTIME_DIR:-$HOME/.cache}"
 PIDFILE="$STATE_DIR/hy300-remoto-web.pid"
+WATCHFILE="$STATE_DIR/hy300-remoto-watch.pid"
 SERFILE="$STATE_DIR/hy300-remoto-web.serial"
 LOGFILE="$STATE_DIR/hy300-remoto-web.log"
+MODE="${1:-}"
 mkdir -p "$STATE_DIR"
 
 find_device() {
@@ -41,12 +44,18 @@ ADB_DEV=("$ADB" -s "$SERIAL")
 echo "$SERIAL" > "$SERFILE"
 
 cleanup_failure() {
-  "${ADB_DEV[@]}" shell settings put global http_proxy :0 >/dev/null 2>&1 || true
+  if [ -f "$SERFILE" ]; then
+    "$ADB" -s "$(cat "$SERFILE")" shell settings put global http_proxy :0 >/dev/null 2>&1 || true
+    rm -f "$SERFILE"
+  fi
+  if [ -f "$WATCHFILE" ]; then
+    kill "$(cat "$WATCHFILE")" 2>/dev/null || true
+    rm -f "$WATCHFILE"
+  fi
   if [ -f "$PIDFILE" ]; then
     kill "$(cat "$PIDFILE")" 2>/dev/null || true
     rm -f "$PIDFILE"
   fi
-  rm -f "$SERFILE"
 }
 trap cleanup_failure ERR
 
@@ -71,12 +80,27 @@ else
   fi
 fi
 
+if [ -f "$WATCHFILE" ] && kill -0 "$(cat "$WATCHFILE")" 2>/dev/null; then
+  echo "HY300 remoto: watcher já rodando (pid $(cat "$WATCHFILE"))"
+else
+  nohup "$SCRIPT_DIR/watch.sh" "$SERIAL" >/dev/null 2>&1 &
+  echo $! > "$WATCHFILE"
+  sleep 0.2
+  if ! kill -0 "$(cat "$WATCHFILE")" 2>/dev/null; then
+    echo "HY300 remoto: watcher não subiu" >&2
+    cleanup_failure
+    exit 1
+  fi
+fi
+
 "${ADB_DEV[@]}" shell settings put global http_proxy :0 >/dev/null 2>&1 || true
-"${ADB_DEV[@]}" shell am force-stop "$APP" >/dev/null 2>&1 || true
-"${ADB_DEV[@]}" shell am start -n "$ACTIVITY" >/dev/null 2>&1
-sleep 1.5
-"${ADB_DEV[@]}" shell settings put global http_proxy "$PROXY" >/dev/null
-sleep 0.7
-"${ADB_DEV[@]}" shell am start -n "$ACTIVITY" -f 0x10008000 >/dev/null 2>&1
+if [ "$MODE" != "--no-open" ]; then
+  "${ADB_DEV[@]}" shell am force-stop "$APP" >/dev/null 2>&1 || true
+  "${ADB_DEV[@]}" shell am start -n "$ACTIVITY" >/dev/null 2>&1
+fi
 trap - ERR
-echo "HY300 remoto: servidor em $PROXY (pid $(cat "$PIDFILE")); proxy global ligado"
+if [ "$MODE" = "--no-open" ]; then
+  echo "HY300 remoto: servidor em $PROXY (pid $(cat "$PIDFILE")); watcher ativo (abre o app pelo ícone)"
+else
+  echo "HY300 remoto: servidor em $PROXY (pid $(cat "$PIDFILE")); watcher ativo (pid $(cat "$WATCHFILE"))"
+fi
