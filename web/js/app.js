@@ -55,6 +55,8 @@ let pendingClick = null
 
 function setStatus(kind, detail) {
   statusEl.textContent = statusCopy(kind, detail)
+  statusEl.classList.toggle('is-connecting', kind === 'connecting')
+  statusEl.classList.toggle('is-connected', kind === 'connected')
   statusEl.classList.toggle('is-error', kind === 'error')
   statusEl.classList.toggle('is-off', kind === 'disconnected' || kind === 'off')
 }
