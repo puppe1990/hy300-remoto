@@ -10,6 +10,7 @@
   "scripts": {
     "test": "node --test test/*.test.mjs && cargo test --manifest-path src-tauri/Cargo.toml --lib --no-default-features --quiet",
     "dev": "tauri dev",
+    "web": "node scripts/remoto-web/start.mjs",
     "tauri": "tauri",
     "lint": "eslint . --max-warnings 0",
     "lint:fix": "eslint . --fix",

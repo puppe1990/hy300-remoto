@@ -18,6 +18,19 @@ npm run dev
 
 `adb` precisa estar no PATH. Host padrão `192.168.15.4:3268`. Spec: `docs/superpowers/specs/2026-11-10-hy300-remoto-design.md`.
 
+### Remoto web e celular
+
+`npm run web` serve `web/` em `0.0.0.0:18770` com `POST /invoke/<cmd>` (o mesmo contrato do `invoke` do Tauri, via `adb` do PATH). É o que o app Android `com.gestaobem.hy300remoto` abre em `http://192.168.15.3:18770/`.
+
+No celular (Termux, sem o Mac), o servidor roda em `127.0.0.1:18770` e o WebView chega nele pelo proxy global + recriação da activity:
+
+```bash
+./scripts/remoto-web/phone/start.sh
+./scripts/remoto-web/phone/stop.sh
+```
+
+`start.sh` precisa de `node` e `adb` no Termux e do app instalado; `stop.sh` limpa o proxy global e para o servidor.
+
 DNS sinkhole da LAN Puppe (dnsmasq de fábrica no HY300): spec `docs/superpowers/specs/2026-11-10-hy300-dnssink-design.md`.
 
 ```bash
