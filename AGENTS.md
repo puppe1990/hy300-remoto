@@ -18,6 +18,7 @@ Tauri 2 no Mac: preview + pad + teclado do projetor HY300 via ADB wireless. Iden
 - Vol ± do pad (e −/+) usam `cmd media_session volume --stream 3 --show --adj lower|raise`. Slider 0–15 usa `--get` / `--set INDEX`. `input keyevent` 24/25 não mexe no STREAM_MUSIC neste build. Dual `volume.mjs`/`volume.rs`. Commands `send_volume` / `get_volume` / `set_volume`. KEYCODES 24/25 ficam como golden AOSP. Sem fileira ◀◀ áudio ▶▶.
 - Ícone: `src-tauri/app-icon.png` → `./node_modules/.bin/tauri icon src-tauri/app-icon.png -o src-tauri/icons`. README mostra `docs/icon.png`. `tauri dev` não recarrega o Dock — reinicie depois de mudar o icns.
 - Local: `npm run dev`. Gate: `npm run ci`.
+- Remoto web (`scripts/remoto-web/`): `npm run web` sobe HTTP em `0.0.0.0:18770`, serve `web/` e `POST /invoke/<cmd>` (injeta `window.__TAURI__.core.invoke` no `index.html`) usando `CliAdb` sobre o `adb` CLI. O app Android `com.gestaobem.hy300remoto` é um WebView de `http://192.168.15.3:18770/`. No Termux, `phone/start.sh` roda o servidor em `127.0.0.1:18770`, liga o `http_proxy` global e recria a activity com `am start -f 0x10008000` (o WebView ignora o proxy só no boot); `phone/stop.sh` limpa o proxy. Porta 18770, screencap raw com timeout 4s, PNG via `zlib` do Node. Testes usam runner fake, nunca `adb` real.
 
 ## Code style
 
@@ -58,6 +59,7 @@ Tauri 2 no Mac: preview + pad + teclado do projetor HY300 via ADB wireless. Iden
 
 - Follow Tauri 2: `src-tauri/` crate, `web/` frontend, `test/*.test.mjs`.
 - `adb/mod.rs` trait+argv+CliAdb+FakeAdb; `adb/run.rs` spawn/timeout; `adb/raw.rs` Android 12 RGBA header → PNG; `keys.rs` / `tap.rs` / `host.rs` / `preview.rs` / `swipe.rs` / `brightness.rs` / `power.rs` / `lamp.rs` / `home.rs` / `volume.rs` / `mouse.rs` duals of `web/js/*.mjs`; `main.rs` Tauri commands + `AdbSession`. Trait `AdbDevice` inclui `lamp_read`/`lamp_write`, `go_home`, `volume_adj`/`volume_get`/`volume_set` e `mouse`. Command `set_lamp` / `toggle_power` / `send_home` / `send_volume` / `get_volume` / `set_volume` / `send_mouse`.
+- `scripts/remoto-web/`: `adb-argv` (argv espelhando `adb/mod.rs`), `adb-cli`, `run` (spawn+timeout), `frame` (raw→PNG), `config` (`host.json`), `commands`, `bridge` (`/invoke`), `http` (estáticos, proxy, CONNECT), `server`, `start` (CLI), `phone/` (`start.sh`/`stop.sh`).
 - Prefer small focused modules over god files.
 
 ## Formatting
