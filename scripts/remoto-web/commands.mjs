@@ -90,6 +90,18 @@ export async function nudgePictureBrightness(adb, delta) {
 
 /**
  * @param {object} adb
+ * @returns {Promise<'on'|'off'>}
+ * @example
+ * await previewPower(adb)
+ */
+export async function previewPower(adb) {
+  const focus = await picturePower(adb).catch(() => 'on')
+  const lampOn = await pictureLamp(adb).catch(() => true)
+  return combinePower(focus, lampOn)
+}
+
+/**
+ * @param {object} adb
  * @returns {Promise<{dataUrl: string, width: number, height: number, power: 'on'|'off'}>}
  * @example
  * await previewFrame(adb)
@@ -97,12 +109,10 @@ export async function nudgePictureBrightness(adb, delta) {
 export async function previewFrame(adb) {
   const png = await adb.screencapPng()
   const size = pngSize(png) ?? HY300_SCREEN
-  const focus = await picturePower(adb).catch(() => 'on')
-  const lampOn = await pictureLamp(adb).catch(() => true)
   return {
     dataUrl: pngDataUrl(png),
     width: size.width,
     height: size.height,
-    power: combinePower(focus, lampOn),
+    power: await previewPower(adb),
   }
 }

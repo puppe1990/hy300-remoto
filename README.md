@@ -4,7 +4,7 @@
   <img src="docs/icon.png" width="192" height="192" alt="HY300 Remoto">
 </p>
 
-Controle do projetor HY300 no Mac: preview da tela (2 fps), D-pad, teclado e toque via ADB wireless.
+Controle do projetor HY300 no Mac: preview da tela (2 fps no Tauri; stream H.264 no app Kotlin), D-pad, teclado e toque via ADB wireless.
 
 [![CI](https://github.com/puppe1990/hy300-remoto/actions/workflows/ci.yml/badge.svg)](https://github.com/puppe1990/hy300-remoto/actions/workflows/ci.yml)
 
@@ -22,7 +22,7 @@ npm run dev
 
 `npm run web` serve `web/` em `0.0.0.0:18770` com `POST /invoke/<cmd>` (o mesmo contrato do `invoke` do Tauri, via `adb` do PATH). É o que o app Android `com.gestaobem.hy300remoto` abre em `http://192.168.15.3:18770/`.
 
-No celular (Termux, sem o Mac), o servidor roda em `127.0.0.1:18770` e um watcher abre o app pelo proxy global: ao abrir o app pelo ícone ele liga o `http_proxy`, recria a activity (o WebView ignora o proxy só no boot do processo) e, ao fechar o app, limpa o proxy.
+No celular (Termux, sem o Mac), o servidor roda em `127.0.0.1:18770` e um watcher acompanha a activity em primeiro plano: ao abrir o app pelo ícone ele liga o `http_proxy`, recria a activity uma vez se ela continuar na frente e limpa o proxy ao sair da tela do controle.
 
 ```bash
 ./scripts/remoto-web/phone/start.sh
@@ -30,6 +30,10 @@ No celular (Termux, sem o Mac), o servidor roda em `127.0.0.1:18770` e um watche
 ```
 
 `start.sh` precisa de `node` e `adb` no Termux e do app instalado; `stop.sh` limpa o proxy global e para watcher + servidor. `scripts/remoto-web/phone/boot.sh` (sem abrir o app) pode ser chamado no boot do Termux.
+
+`POST /invoke/discover_host` procura o HY300 na LAN sem depender do IP digitado: tenta o host salvo primeiro e, se não for o projetor, varre a /24 local na porta ADB `3268` e confirma `ro.product.model=rk3326_sgo` antes de gravar `host.json`. O app Kotlin (`produtos/hy300-remoto-kotlin`) chama essa descoberta no boot e quando o preview falha.
+
+`GET /stream/preview` transmite H.264 640×360 (`video/h264`, headers `x-frame-width`/`x-frame-height`) contínuo via `screenrecord --output-format=h264 --bit-rate 2000000 --time-limit 175 --size 640x360 -`, reiniciando o `screenrecord` quando ele termina e encerrando o processo quando o cliente fecha a conexão. `POST /invoke/get_power` devolve `on`/`off` combinando foco (`LegacyGlobalActions`) e lâmpada para o app Kotlin atualizar o status sem parar o stream.
 
 DNS sinkhole da LAN Puppe (dnsmasq de fábrica no HY300): spec `docs/superpowers/specs/2026-11-10-hy300-dnssink-design.md`.
 
